@@ -20,7 +20,7 @@ export default function App() {
         <s-link href="/app/setup">Setup Wizard</s-link>
         <s-link href="/app/products">Products</s-link>
         <s-link href="/app/sync">Sync Center</s-link>
-        {/* <s-link href="/app/settings/feed">Feed Settings</s-link> */}
+        <s-link href="/app/settings/feed">Feed Settings</s-link>
         <s-link href="/app/logs">Activity Logs</s-link>
       </s-app-nav>
       <Outlet />
