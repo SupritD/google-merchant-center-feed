@@ -88,13 +88,27 @@ export default function Dashboard() {
         <Layout.Section variant="oneHalf">
           <Card>
             <BlockStack gap="400">
-              <Text as="h2" variant="headingMd">Permissions & Policies</Text>
-              <Text as="p" variant="bodyMd">The following access is required for full functionality:</Text>
-              <List type="bullet">
-                <List.Item>Shopify Products (Read)</List.Item>
-                <List.Item>Shopify Inventory (Read)</List.Item>
-                <List.Item>Google Merchant Center (Read/Write)</List.Item>
-              </List>
+              <Text as="h2" variant="headingMd">App Permissions Overview</Text>
+              <Text as="p" tone="subdued">This app needs access to the following data to function correctly:</Text>
+              
+              <BlockStack gap="300">
+                <BlockStack gap="100">
+                  <Text as="h3" variant="headingSm">View customer data</Text>
+                  <Text as="p" tone="subdued">Sensitive data, device and activity data</Text>
+                </BlockStack>
+                <Divider />
+                <BlockStack gap="100">
+                  <Text as="h3" variant="headingSm">View staff and contributor data</Text>
+                  <Text as="p" tone="subdued">Store owner</Text>
+                </BlockStack>
+                <Divider />
+                <BlockStack gap="100">
+                  <Text as="h3" variant="headingSm">View and edit store data</Text>
+                  <Text as="p" tone="subdued">Customers, products, orders, discounts, marketing, store analytics, Shopify Payments, Online Store, Shopify admin</Text>
+                </BlockStack>
+              </BlockStack>
+              
+              <Text as="p" variant="bodySm" tone="subdued">Why do apps need data access? Check our privacy policy.</Text>
             </BlockStack>
           </Card>
         </Layout.Section>
