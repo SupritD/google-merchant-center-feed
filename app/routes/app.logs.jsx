@@ -1,8 +1,17 @@
+import { Page, Layout, Card, Text } from "@shopify/polaris";
+
 export default function ActivityLogs() {
   return (
-    <div style={{ padding: '2rem' }}>
-      <h1>Activity Logs</h1>
-      <p>This is the Activity Logs page (placeholder). Here we will display system errors and detailed sync histories.</p>
-    </div>
+    <Page title="Activity Logs">
+      <Layout>
+        <Layout.Section>
+          <Card>
+            <Text as="p">
+              This is the Activity Logs page (placeholder). Here we will display detailed system logs.
+            </Text>
+          </Card>
+        </Layout.Section>
+      </Layout>
+    </Page>
   );
 }

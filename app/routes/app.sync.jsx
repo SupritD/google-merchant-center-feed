@@ -1,8 +1,17 @@
+import { Page, Layout, Card, Text } from "@shopify/polaris";
+
 export default function SyncCenter() {
   return (
-    <div style={{ padding: '2rem' }}>
-      <h1>Sync Center</h1>
-      <p>This is the Sync Center page (placeholder). Here we will show sync progress, queues, and last sync times.</p>
-    </div>
+    <Page title="Sync Center">
+      <Layout>
+        <Layout.Section>
+          <Card>
+            <Text as="p">
+              This is the Sync Center page (placeholder). Here we will show real-time operational views.
+            </Text>
+          </Card>
+        </Layout.Section>
+      </Layout>
+    </Page>
   );
 }

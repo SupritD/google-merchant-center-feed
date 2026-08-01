@@ -1,8 +1,17 @@
+import { Page, Layout, Card, Text } from "@shopify/polaris";
+
 export default function Products() {
   return (
-    <div style={{ padding: '2rem' }}>
-      <h1>Products</h1>
-      <p>This is the Products management page (placeholder). Here we will list all synced products and their status.</p>
-    </div>
+    <Page title="Products">
+      <Layout>
+        <Layout.Section>
+          <Card>
+            <Text as="p">
+              This is the Products page (placeholder). Here we will manage products and their sync status.
+            </Text>
+          </Card>
+        </Layout.Section>
+      </Layout>
+    </Page>
   );
 }

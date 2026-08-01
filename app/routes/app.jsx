@@ -1,7 +1,13 @@
-import { Outlet, useLoaderData, useRouteError } from "react-router";
+import { Link, Outlet, useLoaderData, useRouteError } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { AppProvider } from "@shopify/shopify-app-react-router/react";
+import { NavMenu } from "@shopify/app-bridge-react";
+import { AppProvider as PolarisAppProvider } from "@shopify/polaris";
+import polarisStyles from "@shopify/polaris/build/esm/styles.css?url";
+import enTranslations from "@shopify/polaris/locales/en.json";
 import { authenticate } from "../shopify.server";
+
+export const links = () => [{ rel: "stylesheet", href: polarisStyles }];
 
 export const loader = async ({ request }) => {
   await authenticate.admin(request);
@@ -15,15 +21,17 @@ export default function App() {
 
   return (
     <AppProvider embedded apiKey={apiKey}>
-      <s-app-nav>
-        <s-link href="/app">Dashboard</s-link>
-        <s-link href="/app/setup">Setup Wizard</s-link>
-        <s-link href="/app/products">Products</s-link>
-        <s-link href="/app/sync">Sync Center</s-link>
-        <s-link href="/app/settings/feed">Feed Settings</s-link>
-        <s-link href="/app/logs">Activity Logs</s-link>
-      </s-app-nav>
-      <Outlet />
+      <PolarisAppProvider i18n={enTranslations}>
+        <NavMenu>
+          <Link to="/app" rel="home">Dashboard</Link>
+          <Link to="/app/setup">Setup Wizard</Link>
+          <Link to="/app/products">Products</Link>
+          <Link to="/app/sync">Sync Center</Link>
+          <Link to="/app/settings/feed">Feed Settings</Link>
+          <Link to="/app/logs">Activity Logs</Link>
+        </NavMenu>
+        <Outlet />
+      </PolarisAppProvider>
     </AppProvider>
   );
 }
