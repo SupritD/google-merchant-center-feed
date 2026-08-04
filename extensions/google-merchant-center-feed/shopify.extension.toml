@@ -1,0 +1,6 @@
+[[extensions]]
+type = "channel_config"
+name = "example config"
+description = "example config description"
+handle = "google-merchant-center-feed"
+create_legacy_channel_on_app_install = false

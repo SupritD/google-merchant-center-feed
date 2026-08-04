@@ -32,3 +32,92 @@ model Session {
   refreshToken        String?
   refreshTokenExpires DateTime?
 }
+
+// Google Account & OAuth
+model GoogleAccount {
+  id           String   @id @default(uuid())
+  shop         String   @unique
+  // Connected via relations to oauth_tokens
+}
+
+model OAuthToken {
+  id           String   @id @default(uuid())
+  shop         String   @unique
+  accessToken  String
+  refreshToken String
+  tokenExpiry  DateTime // Used for Token Refresh Job
+}
+
+model MerchantAccount {
+  id               String   @id @default(uuid())
+  shop             String   @unique
+  merchantCenterId String?
+}
+
+// Product Sync Management
+model ProductCache {
+  id              String   @id @default(uuid())
+  shop            String
+  shopifyId       String
+  title           String
+  status          String   // e.g., PENDING, SYNCED, FAILED
+}
+
+model ProductStatus {
+  id              String   @id @default(uuid())
+  shop            String
+  shopifyId       String
+  approvalStatus  String   // APPROVED, DISAPPROVED, PENDING
+}
+
+model FailedSyncItem {
+  id              String   @id @default(uuid())
+  shop            String
+  shopifyId       String
+  reason          String
+}
+
+model FeedExcludedProduct {
+  id              String   @id @default(uuid())
+  shop            String
+  shopifyId       String
+}
+
+model MerchantDiagnostic {
+  id              String   @id @default(uuid())
+  shop            String
+  issues          String   // JSON payload of account-level issues
+}
+
+// Feed Settings & Sync Jobs
+model FeedSettings {
+  id              String   @id @default(uuid())
+  shop            String   @unique
+  country         String
+  language        String
+  currency        String
+  targetCountry   String
+  feedName        String
+  autoSync        Boolean  @default(true)
+}
+
+model SyncJob {
+  id              String   @id @default(uuid())
+  shop            String
+  status          String   // QUEUED, RUNNING, COMPLETED, FAILED
+}
+
+model SyncHistory {
+  id              String   @id @default(uuid())
+  shop            String
+  startTime       DateTime
+  endTime         DateTime?
+  status          String
+  durationMs      Int?
+}
+
+model SyncLog {
+  id              String   @id @default(uuid())
+  shop            String
+  message         String
+}

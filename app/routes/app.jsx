@@ -1,4 +1,4 @@
-import { Link, Outlet, useLoaderData, useRouteError } from "react-router";
+import { Link, Outlet, useLoaderData, useRouteError, useLocation } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { AppProvider } from "@shopify/shopify-app-react-router/react";
 import { NavMenu } from "@shopify/app-bridge-react";
@@ -18,18 +18,21 @@ export const loader = async ({ request }) => {
 
 export default function App() {
   const { apiKey } = useLoaderData();
+  const location = useLocation();
+  const isSetup = location.pathname.startsWith("/app/setup");
 
   return (
     <AppProvider embedded apiKey={apiKey}>
       <PolarisAppProvider i18n={enTranslations}>
-        <NavMenu>
-          <Link to="/app" rel="home">Dashboard</Link>
-          <Link to="/app/setup">Setup Wizard</Link>
-          <Link to="/app/products">Products</Link>
-          <Link to="/app/sync">Sync Center</Link>
-          <Link to="/app/settings/feed">Feed Settings</Link>
-          <Link to="/app/logs">Activity Logs</Link>
-        </NavMenu>
+        {!isSetup && (
+          <NavMenu>
+            <Link to="/app" rel="home">Dashboard</Link>
+            <Link to="/app/products">Products</Link>
+            <Link to="/app/sync">Sync Center</Link>
+            <Link to="/app/settings/feed">Feed Settings</Link>
+            <Link to="/app/logs">Activity Logs</Link>
+          </NavMenu>
+        )}
         <Outlet />
       </PolarisAppProvider>
     </AppProvider>

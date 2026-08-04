@@ -1,8 +1,21 @@
 import { Page, Layout, Card, Text, BlockStack, InlineGrid, Button, Badge, Divider, List } from "@shopify/polaris";
 import { authenticate } from "../shopify.server";
+import prisma from "../db.server";
+import { redirect } from "react-router";
 
 export const loader = async ({ request }) => {
-  await authenticate.admin(request);
+  const { session } = await authenticate.admin(request);
+  
+  // Enforce step-by-step onboarding:
+  // If the merchant hasn't connected a Google Account, redirect to the Setup page.
+  const googleAccount = await prisma.googleAccount.findUnique({
+    where: { shop: session.shop }
+  });
+
+  if (!googleAccount) {
+    return redirect("/app/setup");
+  }
+
   return null;
 };
 
@@ -84,34 +97,6 @@ export default function Dashboard() {
           </Card>
         </Layout.Section>
 
-        {/* Permissions Overview */}
-        <Layout.Section variant="oneHalf">
-          <Card>
-            <BlockStack gap="400">
-              <Text as="h2" variant="headingMd">App Permissions Overview</Text>
-              <Text as="p" tone="subdued">This app needs access to the following data to function correctly:</Text>
-              
-              <BlockStack gap="300">
-                <BlockStack gap="100">
-                  <Text as="h3" variant="headingSm">View customer data</Text>
-                  <Text as="p" tone="subdued">Sensitive data, device and activity data</Text>
-                </BlockStack>
-                <Divider />
-                <BlockStack gap="100">
-                  <Text as="h3" variant="headingSm">View staff and contributor data</Text>
-                  <Text as="p" tone="subdued">Store owner</Text>
-                </BlockStack>
-                <Divider />
-                <BlockStack gap="100">
-                  <Text as="h3" variant="headingSm">View and edit store data</Text>
-                  <Text as="p" tone="subdued">Customers, products, orders, discounts, marketing, store analytics, Shopify Payments, Online Store, Shopify admin</Text>
-                </BlockStack>
-              </BlockStack>
-              
-              <Text as="p" variant="bodySm" tone="subdued">Why do apps need data access? Check our privacy policy.</Text>
-            </BlockStack>
-          </Card>
-        </Layout.Section>
       </Layout>
       <div style={{ paddingBottom: '2rem' }} />
     </Page>
