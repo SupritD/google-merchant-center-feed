@@ -1,14 +1,14 @@
 import { Page, Layout, Card, Text, BlockStack, Button, InlineGrid, List, MediaCard, VideoThumbnail, Link } from "@shopify/polaris";
 import { authenticate } from "../shopify.server";
-import { useNavigate } from "react-router";
+import { useLoaderData } from "react-router";
 
 export const loader = async ({ request }) => {
-  await authenticate.admin(request);
-  return null;
+  const { session } = await authenticate.admin(request);
+  return { shop: session.shop };
 };
 
 export default function AppSetup() {
-  const navigate = useNavigate();
+  const { shop } = useLoaderData();
 
   return (
     <Page title="App setup">
@@ -36,7 +36,7 @@ export default function AppSetup() {
                     tone="critical" 
                     variant="primary"
                     onClick={() => {
-                      window.open('/api/auth/google', '_top');
+                      window.open(`/api/auth/google?shop=${shop}`, '_top');
                     }}
                   >
                     Connect Google account

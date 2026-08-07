@@ -5,10 +5,9 @@ export const loader = async ({ request }) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
 
-  // Placeholder for missing credentials:
+  // Throw error if no credentials
   if (!process.env.GOOGLE_CLIENT_ID) {
-    // If no credentials are provided in .env, simulate the redirect for prototype testing
-    return redirect(`/api/auth/google/callback?shop=${shop}&dummy_auth=true`);
+    throw new Error("Missing GOOGLE_CLIENT_ID in environment variables.");
   }
 
   const clientId = process.env.GOOGLE_CLIENT_ID;

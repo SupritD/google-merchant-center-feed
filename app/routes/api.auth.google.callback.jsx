@@ -12,33 +12,6 @@ export const loader = async ({ request }) => {
     return new Response("Missing shop parameter", { status: 400 });
   }
 
-  if (dummyAuth) {
-    // Save dummy token
-    await prisma.oAuthToken.upsert({
-      where: { shop },
-      update: {
-        accessToken: 'dummy_access_token',
-        refreshToken: 'dummy_refresh_token',
-        tokenExpiry: new Date(Date.now() + 3600 * 1000)
-      },
-      create: {
-        shop,
-        accessToken: 'dummy_access_token',
-        refreshToken: 'dummy_refresh_token',
-        tokenExpiry: new Date(Date.now() + 3600 * 1000)
-      }
-    });
-    
-    // Create Google Account record
-    await prisma.googleAccount.upsert({
-      where: { shop },
-      update: {},
-      create: { shop }
-    });
-
-    return redirect(`/app/settings/feed`);
-  }
-
   // Real OAuth exchange logic
   if (!code) {
     return new Response("No authorization code provided", { status: 400 });

@@ -1,14 +1,67 @@
 import { Page, Layout, Card, Text, FormLayout, Select, Button, BlockStack, ChoiceList } from "@shopify/polaris";
 import { useState, useCallback } from "react";
+import { useLoaderData, useSubmit, useNavigation, useActionData } from "react-router";
+import { authenticate } from "../shopify.server";
+import { fetchMerchantAccounts } from "../services/googleMerchant.server";
+import prisma from "../db.server";
+
+export const loader = async ({ request }) => {
+  const { session } = await authenticate.admin(request);
+  const accounts = await fetchMerchantAccounts(session.shop);
+  
+  const settings = await prisma.feedSettings.findUnique({
+    where: { shop: session.shop }
+  });
+
+  return { accounts, settings };
+};
+
+export const action = async ({ request }) => {
+  const { session } = await authenticate.admin(request);
+  const formData = await request.formData();
+  
+  const merchantId = formData.get("merchantId");
+  const targetCountry = formData.get("targetCountry");
+  const language = formData.get("language");
+  const currency = formData.get("currency");
+  const titlePreference = formData.get("titlePreference");
+  const descPreference = formData.get("descPreference");
+  const includeVariants = formData.get("includeVariants") === "true";
+
+  await prisma.feedSettings.upsert({
+    where: { shop: session.shop },
+    update: {
+      merchantId, targetCountry, language, currency, titlePreference, descPreference, includeVariants
+    },
+    create: {
+      shop: session.shop,
+      merchantId, targetCountry, language, currency, titlePreference, descPreference, includeVariants
+    }
+  });
+
+  return { success: true };
+};
 
 export default function FeedSettings() {
-  const [targetCountry, setTargetCountry] = useState('US');
-  const [language, setLanguage] = useState('en');
-  const [currency, setCurrency] = useState('USD');
-  const [titlePreference, setTitlePreference] = useState('title');
-  const [descPreference, setDescPreference] = useState('description');
-  const [syncProductOptions, setSyncProductOptions] = useState(['variants']);
+  const { accounts, settings } = useLoaderData();
+  const submit = useSubmit();
+  const navigation = useNavigation();
+  const actionData = useActionData();
 
+  // Create options array from Google API response
+  const accountOptions = accounts && accounts.length > 0 
+    ? accounts.map(acc => ({ label: `${acc.name} (${acc.id})`, value: acc.id }))
+    : [{ label: 'No Accounts Found', value: '' }];
+
+  const [merchantId, setMerchantId] = useState(settings?.merchantId || accountOptions[0].value);
+  const [targetCountry, setTargetCountry] = useState(settings?.targetCountry || 'US');
+  const [language, setLanguage] = useState(settings?.language || 'en');
+  const [currency, setCurrency] = useState(settings?.currency || 'USD');
+  const [titlePreference, setTitlePreference] = useState(settings?.titlePreference || 'title');
+  const [descPreference, setDescPreference] = useState(settings?.descPreference || 'description');
+  const [syncProductOptions, setSyncProductOptions] = useState(settings?.includeVariants === false ? [] : ['variants']);
+
+  const handleMerchantIdChange = useCallback((value) => setMerchantId(value), []);
   const handleCountryChange = useCallback((value) => setTargetCountry(value), []);
   const handleLanguageChange = useCallback((value) => setLanguage(value), []);
   const handleCurrencyChange = useCallback((value) => setCurrency(value), []);
@@ -20,45 +73,64 @@ export default function FeedSettings() {
     {label: 'United States', value: 'US'},
     {label: 'United Kingdom', value: 'GB'},
     {label: 'Canada', value: 'CA'},
-    {label: 'Australia', value: 'AU'},
-    {label: 'Germany', value: 'DE'},
-    {label: 'France', value: 'FR'},
-    {label: 'Japan', value: 'JP'},
-    {label: 'India', value: 'IN'},
-    {label: 'Brazil', value: 'BR'},
-    {label: 'Italy', value: 'IT'},
-    {label: 'Spain', value: 'ES'},
-    {label: 'Netherlands', value: 'NL'},
-    // In production, this list would be populated via an API or full constants file.
   ];
 
   const languages = [
     {label: 'English', value: 'en'},
     {label: 'French', value: 'fr'},
-    {label: 'German', value: 'de'},
-    {label: 'Japanese', value: 'ja'},
-    {label: 'Spanish', value: 'es'},
-    {label: 'Portuguese', value: 'pt'},
-    {label: 'Italian', value: 'it'},
-    {label: 'Dutch', value: 'nl'},
   ];
 
   const currencies = [
     {label: 'USD - US Dollar', value: 'USD'},
     {label: 'EUR - Euro', value: 'EUR'},
     {label: 'GBP - British Pound', value: 'GBP'},
-    {label: 'CAD - Canadian Dollar', value: 'CAD'},
-    {label: 'AUD - Australian Dollar', value: 'AUD'},
-    {label: 'JPY - Japanese Yen', value: 'JPY'},
-    {label: 'INR - Indian Rupee', value: 'INR'},
   ];
+
+  const handleSave = () => {
+    const formData = new FormData();
+    formData.append("merchantId", merchantId);
+    formData.append("targetCountry", targetCountry);
+    formData.append("language", language);
+    formData.append("currency", currency);
+    formData.append("titlePreference", titlePreference);
+    formData.append("descPreference", descPreference);
+    formData.append("includeVariants", syncProductOptions.includes('variants'));
+
+    submit(formData, { method: "post" });
+  };
 
   return (
     <Page title="Product Feed Settings" subtitle="Configure how your products are synced to Google Merchant Center.">
       <Layout>
+        {actionData?.success && (
+          <Layout.Section>
+            <ui-title-bar title="Settings Saved">
+              <button variant="primary" onclick="shopify.toast.show('Feed settings updated successfully')">Show Toast</button>
+            </ui-title-bar>
+            <script>
+              shopify.toast.show('Feed settings updated successfully');
+            </script>
+          </Layout.Section>
+        )}
         <Layout.Section>
           <BlockStack gap="500">
             
+            {/* Account Settings */}
+            <Card>
+              <BlockStack gap="400">
+                <Text as="h2" variant="headingMd">Google Merchant Center Account</Text>
+                <Text as="p" tone="subdued">Select the target Google Merchant Center account for your products.</Text>
+                <FormLayout>
+                  <Select
+                    label="Merchant Center ID"
+                    options={accountOptions}
+                    value={merchantId}
+                    onChange={handleMerchantIdChange}
+                  />
+                </FormLayout>
+              </BlockStack>
+            </Card>
+
             {/* Target Market Settings */}
             <Card>
               <BlockStack gap="400">
@@ -134,7 +206,7 @@ export default function FeedSettings() {
                 />
                 
                 <div style={{ marginTop: '1rem' }}>
-                  <Button primary>Save Settings</Button>
+                  <Button primary onClick={handleSave} loading={navigation.state !== "idle"}>Save Settings</Button>
                 </div>
               </BlockStack>
             </Card>

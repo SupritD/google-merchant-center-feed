@@ -61,6 +61,7 @@ model ProductCache {
   shopifyId       String
   title           String
   status          String   // e.g., PENDING, SYNCED, FAILED
+  excluded        Boolean  @default(false) // true = merchant chose to hide from Google
 }
 
 model ProductStatus {
@@ -93,12 +94,13 @@ model MerchantDiagnostic {
 model FeedSettings {
   id              String   @id @default(uuid())
   shop            String   @unique
-  country         String
+  merchantId      String?
+  targetCountry   String
   language        String
   currency        String
-  targetCountry   String
-  feedName        String
-  autoSync        Boolean  @default(true)
+  titlePreference String   @default("title")
+  descPreference  String   @default("description")
+  includeVariants Boolean  @default(true)
 }
 
 model SyncJob {
@@ -120,4 +122,5 @@ model SyncLog {
   id              String   @id @default(uuid())
   shop            String
   message         String
+  createdAt       DateTime @default(now())
 }
