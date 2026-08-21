@@ -6,7 +6,6 @@ export const loader = async ({ request }) => {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
   const shop = url.searchParams.get("state") || url.searchParams.get("shop");
-  const dummyAuth = url.searchParams.get("dummy_auth");
 
   if (!shop) {
     return new Response("Missing shop parameter", { status: 400 });

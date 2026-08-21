@@ -115,13 +115,16 @@ export async function fetchMerchantAccounts(shop) {
 /**
  * Pushes a batch of products to Google Merchant Center Content API.
  */
-export async function pushToGoogleMerchantCenter(shop, items, merchantId) {
+export async function pushToGoogleMerchantCenter(shop, items, merchantId, feedSettings) {
   const accessToken = await getValidAccessToken(shop);
 
   // Google Content API uses "custombatch" for batch operations
   const url = `https://shoppingcontent.googleapis.com/content/v2.1/products/batch`;
 
-  const entries = items.map((item, index) => ({
+  const contentLanguage = feedSettings?.language || 'en';
+  const targetCountry = feedSettings?.targetCountry || 'US';
+
+  const allEntries = items.map((item, index) => ({
     batchId: index,
     merchantId: merchantId,
     method: 'insert',
@@ -131,8 +134,8 @@ export async function pushToGoogleMerchantCenter(shop, items, merchantId) {
       description: item.description,
       link: item.link,
       imageLink: item.imageLink,
-      contentLanguage: 'en', // TODO: Get from FeedSettings
-      targetCountry: 'US',   // TODO: Get from FeedSettings
+      contentLanguage: contentLanguage,
+      targetCountry: targetCountry,
       channel: 'online',
       availability: item.availability,
       condition: item.condition,
@@ -145,28 +148,41 @@ export async function pushToGoogleMerchantCenter(shop, items, merchantId) {
     }
   }));
 
-  const payload = { entries };
+  const BATCH_SIZE = 500;
+  let finalData = { kind: 'content#productsCustomBatchResponse', entries: [] };
 
-  const response = await fetchWithBackoff(url, {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${accessToken}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(payload)
-  });
+  for (let i = 0; i < allEntries.length; i += BATCH_SIZE) {
+    const chunk = allEntries.slice(i, i + BATCH_SIZE);
+    const payload = { entries: chunk };
 
-  const data = await response.json();
-  return data;
+    const response = await fetchWithBackoff(url, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await response.json();
+    if (data.entries) {
+      finalData.entries.push(...data.entries);
+    }
+  }
+
+  return finalData;
 }
 
 /**
  * Deletes specific products from Google Merchant Center.
  * Used when a merchant excludes products from Google Shopping.
  */
-export async function deleteFromGoogleMerchantCenter(shop, offerIds, merchantId) {
+export async function deleteFromGoogleMerchantCenter(shop, offerIds, merchantId, feedSettings) {
   try {
     const accessToken = await getValidAccessToken(shop);
+
+    const contentLanguage = feedSettings?.language || 'en';
+    const targetCountry = feedSettings?.targetCountry || 'US';
 
     // Use custombatch with method 'delete'
     const url = `https://shoppingcontent.googleapis.com/content/v2.1/products/batch`;
@@ -174,7 +190,7 @@ export async function deleteFromGoogleMerchantCenter(shop, offerIds, merchantId)
       batchId: index,
       merchantId: merchantId,
       method: 'delete',
-      productId: `online:en:US:${offerId}`
+      productId: `online:${contentLanguage}:${targetCountry}:${offerId}`
     }));
 
     const response = await fetchWithBackoff(url, {
@@ -201,54 +217,9 @@ export async function fetchGoogleProductStatuses(shop, merchantId) {
   try {
     const accessToken = await getValidAccessToken(shop);
 
-    if (accessToken === 'dummy_access_token') {
-      // Mock Data for UI testing
-      return {
-        resources: [
-          {
-            productId: 'online:en:US:dummy_offer_1',
-            title: 'Mock Approved Product',
-            destinationStatuses: [
-              { destination: 'Shopping', status: 'approved' }
-            ],
-            itemLevelIssues: []
-          },
-          {
-            productId: 'online:en:US:dummy_offer_2',
-            title: 'Mock Disapproved Product (No Image)',
-            destinationStatuses: [
-              { destination: 'Shopping', status: 'disapproved' }
-            ],
-            itemLevelIssues: [
-              {
-                code: 'image_link_missing',
-                description: 'Missing image',
-                detail: 'Provide a valid image link for this product.',
-                resolution: 'merchant_action'
-              }
-            ]
-          },
-          {
-            productId: 'online:en:US:dummy_offer_3',
-            title: 'Mock Disapproved Product (GTIN)',
-            destinationStatuses: [
-              { destination: 'Shopping', status: 'disapproved' }
-            ],
-            itemLevelIssues: [
-              {
-                code: 'gtin_missing',
-                description: 'Missing GTIN',
-                detail: 'Provide a valid GTIN for this product.',
-                resolution: 'merchant_action'
-              }
-            ]
-          }
-        ]
-      };
-    }
-
     const url = `https://shoppingcontent.googleapis.com/content/v2.1/${merchantId}/productstatuses`;
-    const response = await fetch(url, {
+    const response = await fetchWithBackoff(url, {
+      method: 'GET',
       headers: {
         'Authorization': `Bearer ${accessToken}`
       }
@@ -278,14 +249,17 @@ export async function syncGoogleDiagnostics(shop, merchantId) {
       const shoppingStatus = item.destinationStatuses?.find(d => d.destination === 'Shopping');
       const status = shoppingStatus ? shoppingStatus.status.toUpperCase() : 'PENDING';
       
+      // Extract the numeric offer ID from the Google Product ID (e.g. online:en:US:12345 -> 12345)
+      const offerId = item.productId.split(':').pop();
+
       // Upsert ProductStatus
       await prisma.productStatus.upsert({
-        where: { id: item.productId }, // Note: in reality we map offerId back to shopifyId, but for MVP we use the offerId string
+        where: { id: offerId },
         update: { approvalStatus: status },
         create: {
-          id: item.productId,
+          id: offerId,
           shop: shop,
-          shopifyId: item.productId,
+          shopifyId: offerId,
           approvalStatus: status
         }
       });

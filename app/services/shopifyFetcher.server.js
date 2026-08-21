@@ -128,3 +128,61 @@ export async function fetchSingleShopifyProduct(admin, productId) {
 
   return responseJson.data.product;
 }
+
+export async function fetchShopifyProductByVariantId(admin, variantId) {
+  let gid = variantId;
+  if (!gid.toString().includes("gid://")) {
+    gid = `gid://shopify/ProductVariant/${variantId}`;
+  }
+
+  const query = `
+    query getVariant($id: ID!) {
+      productVariant(id: $id) {
+        product {
+          id
+          title
+          handle
+          vendor
+          descriptionHtml
+          featuredImage {
+            url
+          }
+          seo {
+            title
+            description
+          }
+          status
+          variants(first: 10) {
+            edges {
+              node {
+                id
+                title
+                sku
+                barcode
+                price
+                compareAtPrice
+                inventoryQuantity
+                inventoryPolicy
+                image {
+                  url
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  const response = await admin.graphql(query, {
+    variables: { id: gid }
+  });
+
+  const responseJson = await response.json();
+  
+  if (responseJson.errors) {
+    throw new Error(`GraphQL Error: ${JSON.stringify(responseJson.errors)}`);
+  }
+
+  return responseJson.data.productVariant?.product;
+}

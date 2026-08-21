@@ -21,10 +21,15 @@ export async function runSyncJob(shop, admin, syncJobId) {
 
     await prisma.syncLog.create({ data: { shop, message: `Started Sync Job ID: ${syncJobId}` } });
 
-    // 2. Fetch Feed Settings
+    // 2. Fetch Feed Settings & Merchant Account
     const feedSettings = await prisma.feedSettings.findUnique({ where: { shop } });
+    const merchantAccount = await prisma.merchantAccount.findUnique({ where: { shop } });
     const currency = feedSettings?.currency || 'USD';
-    const merchantId = 'DUMMY_MERCHANT_ID'; // Ideally fetched from MerchantAccount table
+    const merchantId = merchantAccount?.merchantCenterId;
+
+    if (!merchantId) {
+      throw new Error("No Merchant Center Account connected.");
+    }
 
     // 3. Paginate through Shopify Products
     let cursor = null;
@@ -76,13 +81,14 @@ export async function runSyncJob(shop, admin, syncJobId) {
             continue;
           }
 
+          feedItem.productId = product.id.split('/').pop();
           batchItems.push(feedItem);
         }
       }
 
       // 5. Push Batch to Google
       if (batchItems.length > 0) {
-        await pushToGoogleMerchantCenter(shop, batchItems, merchantId);
+        await pushToGoogleMerchantCenter(shop, batchItems, merchantId, feedSettings);
         
         // Cache products as SYNCED
         for (const item of batchItems) {
@@ -93,6 +99,7 @@ export async function runSyncJob(shop, admin, syncJobId) {
               id: item.offerId,
               shop: shop,
               shopifyId: item.offerId,
+              productId: item.productId,
               title: item.title,
               status: 'SYNCED'
             }
@@ -148,8 +155,11 @@ export async function runSingleProductSync(shop, admin, productId) {
     if (!product) return;
 
     const feedSettings = await prisma.feedSettings.findUnique({ where: { shop } });
+    const merchantAccount = await prisma.merchantAccount.findUnique({ where: { shop } });
     const currency = feedSettings?.currency || 'USD';
-    const merchantId = 'DUMMY_MERCHANT_ID'; 
+    const merchantId = merchantAccount?.merchantCenterId;
+
+    if (!merchantId) return;
 
     let batchItems = [];
 
@@ -160,16 +170,17 @@ export async function runSingleProductSync(shop, admin, productId) {
         continue;
       }
 
-      const feedItem = generateGoogleFeedItem(product, variant, shop, currency);
+      const feedItem = generateGoogleFeedItem(product, variant, shop, currency, feedSettings);
       const validation = validateGoogleFeedItem(feedItem);
 
       if (validation.isValid) {
+        feedItem.productId = product.id.split('/').pop();
         batchItems.push(feedItem);
       }
     }
 
     if (batchItems.length > 0) {
-      await pushToGoogleMerchantCenter(shop, batchItems, merchantId);
+      await pushToGoogleMerchantCenter(shop, batchItems, merchantId, feedSettings);
       
       for (const item of batchItems) {
         await prisma.productCache.upsert({
@@ -179,6 +190,7 @@ export async function runSingleProductSync(shop, admin, productId) {
             id: item.offerId,
             shop: shop,
             shopifyId: item.offerId,
+            productId: item.productId,
             title: item.title,
             status: 'SYNCED'
           }
@@ -197,16 +209,32 @@ export async function runSingleProductSync(shop, admin, productId) {
  */
 export async function runSingleProductDelete(shop, productId) {
   try {
-    // In a full implementation, you would call the Google Content API to delete the offer(s).
-    // The GMC API delete endpoint requires the offerId (which we format as shopify_US_{product}_{variant})
-    
-    // For now, we just clean up our cache:
-    await prisma.productCache.deleteMany({
+    const deletedVariants = await prisma.productCache.findMany({
       where: {
         shop,
-        shopifyId: { contains: productId.toString() }
+        productId: productId.toString()
       }
     });
+
+    if (deletedVariants.length > 0) {
+      const offerIds = deletedVariants.map(v => v.shopifyId);
+      
+      const feedSettings = await prisma.feedSettings.findUnique({ where: { shop } });
+      const merchantAccount = await prisma.merchantAccount.findUnique({ where: { shop } });
+      const merchantId = merchantAccount?.merchantCenterId;
+
+      if (merchantId) {
+        const { deleteFromGoogleMerchantCenter } = await import("./googleMerchant.server.js");
+        await deleteFromGoogleMerchantCenter(shop, offerIds, merchantId, feedSettings);
+      }
+
+      await prisma.productCache.deleteMany({
+        where: {
+          shop,
+          productId: productId.toString()
+        }
+      });
+    }
 
     await prisma.syncLog.create({ data: { shop, message: `Webhook: Product ${productId} deleted.` } });
   } catch (error) {
@@ -221,8 +249,13 @@ export async function runSelectiveSync(shop, admin, productIds) {
   try {
     const { fetchSingleShopifyProduct } = await import("./shopifyFetcher.server.js");
     const feedSettings = await prisma.feedSettings.findUnique({ where: { shop } });
+    const merchantAccount = await prisma.merchantAccount.findUnique({ where: { shop } });
     const currency = feedSettings?.currency || 'USD';
-    const merchantId = 'DUMMY_MERCHANT_ID';
+    const merchantId = merchantAccount?.merchantCenterId;
+
+    if (!merchantId) {
+      throw new Error("No Merchant Center Account connected.");
+    }
 
     let batchItems = [];
     let totalProcessed = 0;
@@ -232,31 +265,23 @@ export async function runSelectiveSync(shop, admin, productIds) {
       const cached = await prisma.productCache.findUnique({ where: { id: cachedId } });
       if (!cached || cached.excluded) continue;
 
-      // The shopifyId in our cache is the variant numeric ID.
-      // For re-syncing, we reconstruct the Shopify GID and fetch the parent product.
-      // In a real implementation, we would store the parent product GID in the cache.
-      // For now, we simply re-push the cached data as a feed item.
-      const feedItem = {
-        offerId: cached.shopifyId,
-        title: cached.title,
-        description: cached.title,
-        availability: 'in_stock',
-        link: `https://${shop}/products/${cached.shopifyId}`,
-        mobileLink: `https://${shop}/products/${cached.shopifyId}`,
-        imageLink: '',
-        price: { value: '0.00', currency: currency },
-        identifierExists: 'no',
-        gtin: '',
-        mpn: '',
-        brand: shop,
-        condition: 'new'
-      };
+      const product = await fetchShopifyProductByVariantId(admin, cached.shopifyId);
+      if (!product) continue;
+      
+      const variantEdge = product.variants.edges.find(v => v.node.id.endsWith(cached.shopifyId));
+      if (!variantEdge) continue;
 
-      batchItems.push(feedItem);
+      const feedItem = generateGoogleFeedItem(product, variantEdge.node, shop, currency, feedSettings);
+      const validation = validateGoogleFeedItem(feedItem);
+      
+      if (validation.isValid) {
+        feedItem.productId = product.id.split('/').pop();
+        batchItems.push(feedItem);
+      }
     }
 
     if (batchItems.length > 0) {
-      await pushToGoogleMerchantCenter(shop, batchItems, merchantId);
+      await pushToGoogleMerchantCenter(shop, batchItems, merchantId, feedSettings);
       totalProcessed = batchItems.length;
 
       for (const item of batchItems) {

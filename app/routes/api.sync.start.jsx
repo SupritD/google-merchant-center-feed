@@ -1,9 +1,9 @@
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
-import { runSyncJob } from "../services/syncQueue.server";
+import { syncQueue } from "../services/queue.server";
 
 export const action = async ({ request }) => {
-  const { session, admin } = await authenticate.admin(request);
+  const { session } = await authenticate.admin(request);
   const shop = session.shop;
 
   if (request.method !== "POST") {
@@ -18,11 +18,10 @@ export const action = async ({ request }) => {
     }
   });
 
-  // 2. Trigger the background process asynchronously.
-  // Note: We do NOT await this function, allowing the HTTP request to return immediately 
-  // while the sync runs in the background. (In a production environment, this would push to a Redis queue).
-  runSyncJob(shop, admin, job.id).catch(err => {
-    console.error("Background sync failed to start:", err);
+  // 2. Add job to the BullMQ queue
+  await syncQueue.add('sync-job', {
+    shop,
+    syncJobId: job.id
   });
 
   // 3. Return immediately so the UI can show "Sync Started"

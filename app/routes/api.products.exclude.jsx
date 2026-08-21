@@ -35,8 +35,11 @@ export const action = async ({ request }) => {
     });
     const offerIds = products.map(p => p.shopifyId);
 
-    // Remove from Google Merchant Center
-    await deleteFromGoogleMerchantCenter(shop, offerIds, 'DUMMY_MERCHANT_ID');
+    const merchantAccount = await prisma.merchantAccount.findUnique({ where: { shop } });
+    if (merchantAccount?.merchantCenterId) {
+      // Remove from Google Merchant Center
+      await deleteFromGoogleMerchantCenter(shop, offerIds, merchantAccount.merchantCenterId);
+    }
 
     await prisma.syncLog.create({
       data: { shop, message: `Excluded ${productIds.length} product(s) from Google Shopping.` }

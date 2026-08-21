@@ -9,8 +9,8 @@ generator client {
 // enough when changing adapters.
 // See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
 datasource db {
-  provider = "sqlite"
-  url      = "file:dev.sqlite"
+  provider = "mysql"
+  url      = env("DATABASE_URL")
 }
 
 model Session {
@@ -59,6 +59,7 @@ model ProductCache {
   id              String   @id @default(uuid())
   shop            String
   shopifyId       String
+  productId       String?
   title           String
   status          String   // e.g., PENDING, SYNCED, FAILED
   excluded        Boolean  @default(false) // true = merchant chose to hide from Google
