@@ -1,14 +1,25 @@
-import { Page, Layout, Card, IndexTable, Badge, Text, BlockStack, useIndexResourceState, InlineStack, Button, Banner } from "@shopify/polaris";
-import { useLoaderData, useRevalidator } from "react-router";
+import { Page, Layout, Card, IndexTable, Badge, Text, useIndexResourceState, Button, Banner } from "@shopify/polaris";
+import { useLoaderData, useRevalidator, useNavigate } from "react-router";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { useState, useCallback } from "react";
 
 export const loader = async ({ request }) => {
   const { session } = await authenticate.admin(request);
+  const url = new URL(request.url);
+  const page = parseInt(url.searchParams.get("page") || "1", 10);
+  const pageSize = 50;
+  const skip = (page - 1) * pageSize;
+
+  const totalProducts = await prisma.productCache.count({
+    where: { shop: session.shop }
+  });
 
   const products = await prisma.productCache.findMany({
-    where: { shop: session.shop }
+    where: { shop: session.shop },
+    take: pageSize,
+    skip: skip,
+    orderBy: { shopifyId: 'asc' }
   });
 
   const statuses = await prisma.productStatus.findMany({
@@ -20,7 +31,7 @@ export const loader = async ({ request }) => {
   });
   let issues = [];
   if (diagnosticRecord?.issues) {
-    try { issues = JSON.parse(diagnosticRecord.issues); } catch (e) {}
+    try { issues = JSON.parse(diagnosticRecord.issues); } catch (e) { console.warn("Failed to parse diagnostic issues", e); }
   }
 
   const statusMap = {};
@@ -43,16 +54,19 @@ export const loader = async ({ request }) => {
     diagnostic: (issueMap[p.shopifyId] || []).join(', ') || 'No issues'
   }));
 
-  return { products: merged };
+  return { products: merged, totalProducts, page, pageSize };
 };
 
 export default function Products() {
-  const { products } = useLoaderData();
+  const { products, totalProducts, page, pageSize } = useLoaderData();
   const revalidator = useRevalidator();
+  const navigate = useNavigate();
   const [bannerMessage, setBannerMessage] = useState(null);
   const [loading, setLoading] = useState(false);
 
   const resourceName = { singular: 'product', plural: 'products' };
+  const hasNextPage = page * pageSize < totalProducts;
+  const hasPreviousPage = page > 1;
 
   const { selectedResources, allResourcesSelected, handleSelectionChange, clearSelection } =
     useIndexResourceState(products);
@@ -192,6 +206,12 @@ export default function Products() {
               promotedBulkActions={promotedBulkActions}
               bulkActions={bulkActions}
               loading={loading}
+              pagination={{
+                hasNext: hasNextPage,
+                hasPrevious: hasPreviousPage,
+                onNext: () => navigate(`?page=${page + 1}`),
+                onPrevious: () => navigate(`?page=${page - 1}`)
+              }}
             >
               {rowMarkup}
             </IndexTable>

@@ -22,23 +22,21 @@ export const action = async ({ request }) => {
 
   if (action === "exclude") {
     // Mark products as excluded in our database
-    for (const id of productIds) {
-      await prisma.productCache.update({
-        where: { id },
-        data: { excluded: true, status: 'EXCLUDED' }
-      });
-    }
+    await prisma.productCache.updateMany({
+      where: { id: { in: productIds }, shop },
+      data: { excluded: true, status: 'EXCLUDED' }
+    });
 
     // Collect the shopifyIds (offerIds) for the Google DELETE call
     const products = await prisma.productCache.findMany({
-      where: { id: { in: productIds } }
+      where: { id: { in: productIds }, shop }
     });
     const offerIds = products.map(p => p.shopifyId);
 
-    const merchantAccount = await prisma.merchantAccount.findUnique({ where: { shop } });
-    if (merchantAccount?.merchantCenterId) {
+    const feedSettings = await prisma.feedSettings.findUnique({ where: { shop } });
+    if (feedSettings?.merchantId) {
       // Remove from Google Merchant Center
-      await deleteFromGoogleMerchantCenter(shop, offerIds, merchantAccount.merchantCenterId);
+      await deleteFromGoogleMerchantCenter(shop, offerIds, feedSettings.merchantId, feedSettings);
     }
 
     await prisma.syncLog.create({
@@ -52,12 +50,10 @@ export const action = async ({ request }) => {
 
   } else if (action === "include") {
     // Re-include products
-    for (const id of productIds) {
-      await prisma.productCache.update({
-        where: { id },
-        data: { excluded: false, status: 'PENDING' }
-      });
-    }
+    await prisma.productCache.updateMany({
+      where: { id: { in: productIds }, shop },
+      data: { excluded: false, status: 'PENDING' }
+    });
 
     await prisma.syncLog.create({
       data: { shop, message: `Re-included ${productIds.length} product(s) for Google Shopping. They will sync on next Quick Sync.` }

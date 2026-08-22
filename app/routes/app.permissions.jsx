@@ -1,4 +1,4 @@
-import { Page, Layout, Card, Text, BlockStack, List, Badge, InlineStack, Icon } from "@shopify/polaris";
+import { Page, Layout, Card, Text, BlockStack, List, Badge, InlineStack } from "@shopify/polaris";
 import { CheckIcon, AlertTriangleIcon } from "@shopify/polaris-icons";
 import { useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";

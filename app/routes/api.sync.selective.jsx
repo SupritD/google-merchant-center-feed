@@ -1,8 +1,8 @@
 import { authenticate } from "../shopify.server";
-import { runSelectiveSync } from "../services/syncQueue.server";
+import { syncQueue } from "../services/queue.server";
 
 export const action = async ({ request }) => {
-  const { session, admin } = await authenticate.admin(request);
+  const { session } = await authenticate.admin(request);
   const shop = session.shop;
 
   if (request.method !== "POST") {
@@ -19,10 +19,8 @@ export const action = async ({ request }) => {
     });
   }
 
-  // Fire and forget
-  runSelectiveSync(shop, admin, productIds).catch(err => {
-    console.error("Selective sync failed:", err);
-  });
+  // Queue the background job
+  await syncQueue.add('selective-sync', { shop, productIds });
 
   return new Response(JSON.stringify({ success: true, count: productIds.length }), {
     status: 200,

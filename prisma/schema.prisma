@@ -48,11 +48,7 @@ model OAuthToken {
   tokenExpiry  DateTime // Used for Token Refresh Job
 }
 
-model MerchantAccount {
-  id               String   @id @default(uuid())
-  shop             String   @unique
-  merchantCenterId String?
-}
+
 
 // Product Sync Management
 model ProductCache {

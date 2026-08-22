@@ -105,7 +105,7 @@ export default function FeedSettings() {
         {actionData?.success && (
           <Layout.Section>
             <ui-title-bar title="Settings Saved">
-              <button variant="primary" onclick="shopify.toast.show('Feed settings updated successfully')">Show Toast</button>
+              <button variant="primary" onClick={() => shopify.toast.show('Feed settings updated successfully')}>Show Toast</button>
             </ui-title-bar>
             <script>
               shopify.toast.show('Feed settings updated successfully');

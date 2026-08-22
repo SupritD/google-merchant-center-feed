@@ -26,6 +26,9 @@ export function generateGoogleFeedItem(shopifyProduct, shopifyVariant, shopDomai
     description = shopifyProduct.seo.description;
   }
   
+  // Strip HTML tags to prevent malformed truncations
+  description = description.replace(/<[^>]*>?/gm, '');
+  
   // 2. Availability
   const inventoryQuantity = shopifyVariant.inventoryQuantity || 0;
   let availability = 'out_of_stock';
@@ -46,7 +49,7 @@ export function generateGoogleFeedItem(shopifyProduct, shopifyVariant, shopDomai
 
   // If there is a compare at price that is greater than the current price, 
   // Google requires 'price' to be the original, and 'sale_price' to be the discounted price.
-  if (compareAtPrice && parseFloat(compareAtPrice) > parseFloat(priceAmount)) {
+  if (compareAtPrice && Math.round(parseFloat(compareAtPrice) * 100) > Math.round(parseFloat(priceAmount) * 100)) {
     price = `${compareAtPrice} ${currency}`;
     salePrice = `${priceAmount} ${currency}`;
   }
@@ -56,9 +59,9 @@ export function generateGoogleFeedItem(shopifyProduct, shopifyVariant, shopDomai
   const mpn = shopifyVariant.sku || '';
   const brand = shopifyProduct.vendor || shopDomain;
 
-  let identifierExists = 'no';
+  let identifierExists = false;
   if (gtin || mpn) {
-    identifierExists = 'yes';
+    identifierExists = true;
   }
 
   const item = {

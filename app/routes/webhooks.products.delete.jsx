@@ -1,5 +1,5 @@
 import { authenticate } from "../shopify.server";
-import { runSingleProductDelete } from "../services/syncQueue.server";
+import { syncQueue } from "../services/queue.server";
 
 export const action = async ({ request }) => {
   const { topic, shop, payload } = await authenticate.webhook(request);
@@ -8,8 +8,8 @@ export const action = async ({ request }) => {
 
   const productId = payload.id;
   if (productId) {
-    // Fire and forget
-    runSingleProductDelete(shop, productId).catch(console.error);
+    // Queue the background job
+    await syncQueue.add('single-delete', { shop, productId });
   }
 
   return new Response();

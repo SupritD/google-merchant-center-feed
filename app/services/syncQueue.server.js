@@ -1,7 +1,7 @@
 import prisma from "../db.server";
-import { fetchShopifyProducts } from "./shopifyFetcher.server";
+import { fetchShopifyProducts, fetchSingleShopifyProduct, fetchShopifyProductByVariantId } from "./shopifyFetcher.server";
 import { generateGoogleFeedItem, validateGoogleFeedItem, shouldExcludeProduct } from "./feedGenerator.server";
-import { pushToGoogleMerchantCenter } from "./googleMerchant.server";
+import { pushToGoogleMerchantCenter, syncGoogleDiagnostics, deleteFromGoogleMerchantCenter } from "./googleMerchant.server";
 
 /**
  * Main engine to process a background sync job.
@@ -21,15 +21,21 @@ export async function runSyncJob(shop, admin, syncJobId) {
 
     await prisma.syncLog.create({ data: { shop, message: `Started Sync Job ID: ${syncJobId}` } });
 
-    // 2. Fetch Feed Settings & Merchant Account
+    // 2. Fetch Feed Settings
     const feedSettings = await prisma.feedSettings.findUnique({ where: { shop } });
-    const merchantAccount = await prisma.merchantAccount.findUnique({ where: { shop } });
     const currency = feedSettings?.currency || 'USD';
-    const merchantId = merchantAccount?.merchantCenterId;
+    const merchantId = feedSettings?.merchantId;
 
     if (!merchantId) {
       throw new Error("No Merchant Center Account connected.");
     }
+
+    // 3. Pre-fetch manually excluded products (N+1 fix)
+    const excludedRecords = await prisma.productCache.findMany({
+      where: { shop, excluded: true },
+      select: { shopifyId: true }
+    });
+    const excludedSet = new Set(excludedRecords.map(r => r.shopifyId));
 
     // 3. Paginate through Shopify Products
     let cursor = null;
@@ -47,7 +53,7 @@ export async function runSyncJob(shop, admin, syncJobId) {
       // 4. Transform and Validate
       for (const product of products) {
         const variantsToSync = feedSettings?.includeVariants === false 
-          ? [product.variants.edges[0]] 
+          ? (product.variants.edges.length > 0 ? [product.variants.edges[0]] : []) 
           : product.variants.edges;
 
         for (const variantEdge of variantsToSync) {
@@ -59,13 +65,9 @@ export async function runSyncJob(shop, admin, syncJobId) {
 
           // Check if the merchant has manually excluded this product
           const variantId = variant.id.split('/').pop();
-          const excludedRecord = await prisma.productCache.findFirst({
-            where: { shop, shopifyId: variantId, excluded: true }
-          });
-          if (excludedRecord) {
+          if (excludedSet.has(variantId)) {
             continue;
           }
-
           const feedItem = generateGoogleFeedItem(product, variant, shop, currency, feedSettings);
           const validation = validateGoogleFeedItem(feedItem);
 
@@ -88,24 +90,40 @@ export async function runSyncJob(shop, admin, syncJobId) {
 
       // 5. Push Batch to Google
       if (batchItems.length > 0) {
-        await pushToGoogleMerchantCenter(shop, batchItems, merchantId, feedSettings);
+        const batchResponse = await pushToGoogleMerchantCenter(shop, batchItems, merchantId, feedSettings);
         
-        // Cache products as SYNCED
-        for (const item of batchItems) {
-          await prisma.productCache.upsert({
-            where: { id: item.offerId },
-            update: { status: 'SYNCED', title: item.title },
-            create: {
-              id: item.offerId,
-              shop: shop,
-              shopifyId: item.offerId,
-              productId: item.productId,
-              title: item.title,
-              status: 'SYNCED'
+        // Cache products as SYNCED or FAILED based on Google response
+        if (batchResponse && batchResponse.entries) {
+          for (const entry of batchResponse.entries) {
+            const item = batchItems.find(i => i.batchId === entry.batchId);
+            if (!item) continue;
+            
+            if (entry.errors) {
+              totalFailed++;
+              await prisma.failedSyncItem.create({
+                data: {
+                  shop,
+                  shopifyId: item.offerId,
+                  reason: JSON.stringify(entry.errors.errors)
+                }
+              });
+            } else {
+              await prisma.productCache.upsert({
+                where: { id: item.offerId },
+                update: { status: 'SYNCED', title: item.title },
+                create: {
+                  id: item.offerId,
+                  shop: shop,
+                  shopifyId: item.offerId,
+                  productId: item.productId,
+                  title: item.title,
+                  status: 'SYNCED'
+                }
+              });
+              totalProcessed++;
             }
-          });
+          }
         }
-        totalProcessed += batchItems.length;
       }
     }
 
@@ -129,7 +147,6 @@ export async function runSyncJob(shop, admin, syncJobId) {
     });
 
     // 7. Sync Diagnostics from Google
-    const { syncGoogleDiagnostics } = await import("./googleMerchant.server.js");
     await syncGoogleDiagnostics(shop, merchantId);
 
   } catch (error) {
@@ -149,15 +166,13 @@ export async function runSyncJob(shop, admin, syncJobId) {
  */
 export async function runSingleProductSync(shop, admin, productId) {
   try {
-    const { fetchSingleShopifyProduct } = await import("./shopifyFetcher.server.js");
     const product = await fetchSingleShopifyProduct(admin, productId);
     
     if (!product) return;
 
     const feedSettings = await prisma.feedSettings.findUnique({ where: { shop } });
-    const merchantAccount = await prisma.merchantAccount.findUnique({ where: { shop } });
     const currency = feedSettings?.currency || 'USD';
-    const merchantId = merchantAccount?.merchantCenterId;
+    const merchantId = feedSettings?.merchantId;
 
     if (!merchantId) return;
 
@@ -180,21 +195,28 @@ export async function runSingleProductSync(shop, admin, productId) {
     }
 
     if (batchItems.length > 0) {
-      await pushToGoogleMerchantCenter(shop, batchItems, merchantId, feedSettings);
+      const batchResponse = await pushToGoogleMerchantCenter(shop, batchItems, merchantId, feedSettings);
       
-      for (const item of batchItems) {
-        await prisma.productCache.upsert({
-          where: { id: item.offerId },
-          update: { status: 'SYNCED', title: item.title },
-          create: {
-            id: item.offerId,
-            shop: shop,
-            shopifyId: item.offerId,
-            productId: item.productId,
-            title: item.title,
-            status: 'SYNCED'
+      if (batchResponse && batchResponse.entries) {
+        for (const entry of batchResponse.entries) {
+          const item = batchItems.find(i => i.batchId === entry.batchId);
+          if (!item) continue;
+          
+          if (!entry.errors) {
+            await prisma.productCache.upsert({
+              where: { id: item.offerId },
+              update: { status: 'SYNCED', title: item.title },
+              create: {
+                id: item.offerId,
+                shop: shop,
+                shopifyId: item.offerId,
+                productId: item.productId,
+                title: item.title,
+                status: 'SYNCED'
+              }
+            });
           }
-        });
+        }
       }
       await prisma.syncLog.create({ data: { shop, message: `Webhook: Successfully synced product ${productId}` } });
     }
@@ -220,11 +242,9 @@ export async function runSingleProductDelete(shop, productId) {
       const offerIds = deletedVariants.map(v => v.shopifyId);
       
       const feedSettings = await prisma.feedSettings.findUnique({ where: { shop } });
-      const merchantAccount = await prisma.merchantAccount.findUnique({ where: { shop } });
-      const merchantId = merchantAccount?.merchantCenterId;
+      const merchantId = feedSettings?.merchantId;
 
       if (merchantId) {
-        const { deleteFromGoogleMerchantCenter } = await import("./googleMerchant.server.js");
         await deleteFromGoogleMerchantCenter(shop, offerIds, merchantId, feedSettings);
       }
 
@@ -247,15 +267,21 @@ export async function runSingleProductDelete(shop, productId) {
  */
 export async function runSelectiveSync(shop, admin, productIds) {
   try {
-    const { fetchSingleShopifyProduct } = await import("./shopifyFetcher.server.js");
+    // 2. Fetch Feed Settings
     const feedSettings = await prisma.feedSettings.findUnique({ where: { shop } });
-    const merchantAccount = await prisma.merchantAccount.findUnique({ where: { shop } });
     const currency = feedSettings?.currency || 'USD';
-    const merchantId = merchantAccount?.merchantCenterId;
+    const merchantId = feedSettings?.merchantId;
 
     if (!merchantId) {
       throw new Error("No Merchant Center Account connected.");
     }
+
+    // 3. Pre-fetch manually excluded products (N+1 fix)
+    const excludedRecords = await prisma.productCache.findMany({
+      where: { shop, excluded: true },
+      select: { shopifyId: true }
+    });
+    const excludedSet = new Set(excludedRecords.map(r => r.shopifyId));
 
     let batchItems = [];
     let totalProcessed = 0;
@@ -281,14 +307,21 @@ export async function runSelectiveSync(shop, admin, productIds) {
     }
 
     if (batchItems.length > 0) {
-      await pushToGoogleMerchantCenter(shop, batchItems, merchantId, feedSettings);
-      totalProcessed = batchItems.length;
-
-      for (const item of batchItems) {
-        await prisma.productCache.update({
-          where: { id: item.offerId },
-          data: { status: 'SYNCED' }
-        });
+      const batchResponse = await pushToGoogleMerchantCenter(shop, batchItems, merchantId, feedSettings);
+      
+      if (batchResponse && batchResponse.entries) {
+        for (const entry of batchResponse.entries) {
+          const item = batchItems.find(i => i.batchId === entry.batchId);
+          if (!item) continue;
+          
+          if (!entry.errors) {
+            await prisma.productCache.update({
+              where: { id: item.offerId },
+              data: { status: 'SYNCED' }
+            });
+            totalProcessed++;
+          }
+        }
       }
     }
 
@@ -303,5 +336,44 @@ export async function runSelectiveSync(shop, admin, productIds) {
       data: { shop, message: `Selective Sync Error: ${error.message}` }
     });
     return { success: false, error: error.message };
+  }
+}
+/**
+ * Updates a product when inventory changes, mapping inventory_item_id to product_id
+ */
+export async function runInventoryUpdateSync(shop, admin, inventoryItemId) {
+  try {
+    const query = `
+      query getVariantByInventoryItem($id: ID!) {
+        inventoryItem(id: $id) {
+          variant {
+            product {
+              id
+            }
+          }
+        }
+      }
+    `;
+    
+    let gid = inventoryItemId;
+    if (!gid.toString().includes("gid://")) {
+      gid = `gid://shopify/InventoryItem/${inventoryItemId}`;
+    }
+
+    const response = await admin.graphql(query, { variables: { id: gid } });
+    const responseJson = await response.json();
+
+    if (responseJson.errors) {
+      console.error("Inventory Sync Error (GraphQL):", responseJson.errors);
+      return;
+    }
+
+    const productId = responseJson.data.inventoryItem?.variant?.product?.id;
+    
+    if (productId) {
+      await runSingleProductSync(shop, admin, productId);
+    }
+  } catch (error) {
+    console.error("runInventoryUpdateSync Error:", error);
   }
 }

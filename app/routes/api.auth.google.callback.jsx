@@ -1,5 +1,5 @@
 import { redirect } from "react-router";
-import { authenticate } from "../shopify.server";
+
 import prisma from "../db.server";
 
 export const loader = async ({ request }) => {

@@ -1,8 +1,8 @@
 
 import { Worker } from 'bullmq';
 import IORedis from 'ioredis';
-import { runSyncJob } from './app/services/syncQueue.server.js';
-import shopify from './app/shopify.server.js';
+import { runSyncJob, runSelectiveSync, runSingleProductSync, runSingleProductDelete } from './app/services/syncQueue.server.js';
+
 
 const connection = new IORedis(process.env.REDIS_URL || 'redis://127.0.0.1:6379', {
   maxRetriesPerRequest: null,
@@ -11,8 +11,8 @@ const connection = new IORedis(process.env.REDIS_URL || 'redis://127.0.0.1:6379'
 console.log("Starting BullMQ Worker for sync-jobs...");
 
 const worker = new Worker('sync-jobs', async (job) => {
-  const { shop, syncJobId } = job.data;
-  console.log(`Processing job ${job.id} for shop ${shop}`);
+  const { shop } = job.data;
+  console.log(`Processing job ${job.id} (type: ${job.name}) for shop ${shop}`);
   
   // Use the Prisma session token directly to bypass online/offline token config issues
   const { default: prisma } = await import("./app/db.server.js");
@@ -21,8 +21,9 @@ const worker = new Worker('sync-jobs', async (job) => {
     orderBy: { expires: 'desc' }
   });
 
-  if (!session) {
-    throw new Error(`No session found for shop: ${shop}`);
+  if (!session && job.name !== 'single-delete') {
+    console.log(`[Abort] No session found for shop: ${shop}. App likely uninstalled.`);
+    return;
   }
 
   const admin = {
@@ -31,14 +32,28 @@ const worker = new Worker('sync-jobs', async (job) => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Shopify-Access-Token': session.accessToken
+          'X-Shopify-Access-Token': session?.accessToken
         },
         body: JSON.stringify({ query, variables })
       });
     }
   };
   
-  await runSyncJob(shop, admin, syncJobId);
+  switch(job.name) {
+    case 'selective-sync':
+      await runSelectiveSync(shop, admin, job.data.productIds);
+      break;
+    case 'single-sync':
+      await runSingleProductSync(shop, admin, job.data.productId);
+      break;
+    case 'single-delete':
+      await runSingleProductDelete(shop, job.data.productId);
+      break;
+    case 'sync-job':
+    default:
+      await runSyncJob(shop, admin, job.data.syncJobId);
+      break;
+  }
 }, { connection });
 
 worker.on('completed', (job) => {

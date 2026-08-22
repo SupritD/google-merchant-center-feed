@@ -7,9 +7,9 @@ async function fetchWithBackoff(url, options, maxRetries = 3) {
   for (let i = 0; i < maxRetries; i++) {
     const response = await fetch(url, options);
     
-    if (response.status === 429) {
+    if (response.status === 429 || response.status >= 500) {
       const waitTime = Math.pow(2, i) * 1000 + Math.random() * 1000;
-      console.warn(`[Rate Limit] HTTP 429 hit. Retrying in ${Math.round(waitTime)}ms...`);
+      console.warn(`[API Error] HTTP ${response.status} hit. Retrying in ${Math.round(waitTime)}ms...`);
       await new Promise(resolve => setTimeout(resolve, waitTime));
       continue;
     }
@@ -112,14 +112,37 @@ export async function fetchMerchantAccounts(shop) {
   }
 }
 
+async function sendGoogleBatchRequests(entries, accessToken) {
+  const url = `https://shoppingcontent.googleapis.com/content/v2.1/products/batch`;
+  const BATCH_SIZE = 500;
+  let finalData = { kind: 'content#productsCustomBatchResponse', entries: [] };
+
+  for (let i = 0; i < entries.length; i += BATCH_SIZE) {
+    const chunk = entries.slice(i, i + BATCH_SIZE);
+    
+    const response = await fetchWithBackoff(url, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ entries: chunk })
+    });
+
+    const data = await response.json();
+    if (data.entries) {
+      finalData.entries.push(...data.entries);
+    }
+  }
+
+  return finalData;
+}
+
 /**
  * Pushes a batch of products to Google Merchant Center Content API.
  */
 export async function pushToGoogleMerchantCenter(shop, items, merchantId, feedSettings) {
   const accessToken = await getValidAccessToken(shop);
-
-  // Google Content API uses "custombatch" for batch operations
-  const url = `https://shoppingcontent.googleapis.com/content/v2.1/products/batch`;
 
   const contentLanguage = feedSettings?.language || 'en';
   const targetCountry = feedSettings?.targetCountry || 'US';
@@ -148,29 +171,7 @@ export async function pushToGoogleMerchantCenter(shop, items, merchantId, feedSe
     }
   }));
 
-  const BATCH_SIZE = 500;
-  let finalData = { kind: 'content#productsCustomBatchResponse', entries: [] };
-
-  for (let i = 0; i < allEntries.length; i += BATCH_SIZE) {
-    const chunk = allEntries.slice(i, i + BATCH_SIZE);
-    const payload = { entries: chunk };
-
-    const response = await fetchWithBackoff(url, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(payload)
-    });
-
-    const data = await response.json();
-    if (data.entries) {
-      finalData.entries.push(...data.entries);
-    }
-  }
-
-  return finalData;
+  return await sendGoogleBatchRequests(allEntries, accessToken);
 }
 
 /**
@@ -184,8 +185,6 @@ export async function deleteFromGoogleMerchantCenter(shop, offerIds, merchantId,
     const contentLanguage = feedSettings?.language || 'en';
     const targetCountry = feedSettings?.targetCountry || 'US';
 
-    // Use custombatch with method 'delete'
-    const url = `https://shoppingcontent.googleapis.com/content/v2.1/products/batch`;
     const entries = offerIds.map((offerId, index) => ({
       batchId: index,
       merchantId: merchantId,
@@ -193,16 +192,7 @@ export async function deleteFromGoogleMerchantCenter(shop, offerIds, merchantId,
       productId: `online:${contentLanguage}:${targetCountry}:${offerId}`
     }));
 
-    const response = await fetchWithBackoff(url, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ entries })
-    });
-
-    const data = await response.json();
+    const data = await sendGoogleBatchRequests(entries, accessToken);
     return { success: true, data };
   } catch (error) {
     console.error("Failed to delete products from Google:", error);

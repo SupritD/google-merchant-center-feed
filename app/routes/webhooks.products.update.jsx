@@ -1,5 +1,5 @@
 import { authenticate } from "../shopify.server";
-import { runSingleProductSync } from "../services/syncQueue.server";
+import { syncQueue } from "../services/queue.server";
 
 export const action = async ({ request }) => {
   const { topic, shop, session, admin, payload } = await authenticate.webhook(request);
@@ -12,15 +12,10 @@ export const action = async ({ request }) => {
     // inventory_levels/update payload is different, but we can extract the product_id if needed.
     // For simplicity, we assume payload.id is the product ID or we extract it.
     let productId = payload.id;
-    if (topic === "inventory_levels/update") {
-       // Typically inventory level webhook doesn't directly give productId, but we'll try
-       // Actually, we can just log it for now since inventory fetching is complex without full GraphQL mapping.
-       console.log("Inventory update:", payload);
-    }
 
     if (productId) {
-      // Fire and forget the sync job so we can return 200 OK immediately
-      runSingleProductSync(shop, admin, productId).catch(console.error);
+      // Queue the background job so we can return 200 OK immediately
+      await syncQueue.add('single-sync', { shop, productId });
     }
   }
 
