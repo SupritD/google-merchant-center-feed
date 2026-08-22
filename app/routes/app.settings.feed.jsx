@@ -1,4 +1,4 @@
-import { Page, Layout, Card, Text, FormLayout, Select, Button, BlockStack, ChoiceList } from "@shopify/polaris";
+import { Page, Layout, Card, Text, FormLayout, Select, Button, BlockStack, ChoiceList, Banner } from "@shopify/polaris";
 import { useState, useCallback } from "react";
 import { useLoaderData, useSubmit, useNavigation, useActionData } from "react-router";
 import { authenticate } from "../shopify.server";
@@ -7,13 +7,19 @@ import prisma from "../db.server";
 
 export const loader = async ({ request }) => {
   const { session } = await authenticate.admin(request);
-  const accounts = await fetchMerchantAccounts(session.shop);
+  let accounts = [];
+  let accountFetchError = null;
+  try {
+    accounts = await fetchMerchantAccounts(session.shop);
+  } catch (error) {
+    accountFetchError = error.message;
+  }
   
   const settings = await prisma.feedSettings.findUnique({
     where: { shop: session.shop }
   });
 
-  return { accounts, settings };
+  return { accounts, settings, accountFetchError };
 };
 
 export const action = async ({ request }) => {
@@ -43,7 +49,7 @@ export const action = async ({ request }) => {
 };
 
 export default function FeedSettings() {
-  const { accounts, settings } = useLoaderData();
+  const { accounts, settings, accountFetchError } = useLoaderData();
   const submit = useSubmit();
   const navigation = useNavigation();
   const actionData = useActionData();
@@ -110,6 +116,14 @@ export default function FeedSettings() {
             <script>
               shopify.toast.show('Feed settings updated successfully');
             </script>
+          </Layout.Section>
+        )}
+        {accountFetchError && (
+          <Layout.Section>
+            <Banner tone="critical" title="Failed to load Google Merchant Center Accounts">
+              <p>{accountFetchError}</p>
+              <p>Please check your Google connection and try again.</p>
+            </Banner>
           </Layout.Section>
         )}
         <Layout.Section>

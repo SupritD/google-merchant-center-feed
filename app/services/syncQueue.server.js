@@ -156,7 +156,7 @@ export async function runSyncJob(shop, admin, syncJobId) {
       data: { status: 'FAILED' }
     });
     await prisma.syncLog.create({ 
-      data: { shop, message: `CRITICAL ERROR: ${error.message}` } 
+      data: { shop, message: `CRITICAL ERROR [${error.name}]: ${error.message}` } 
     });
   }
 }
@@ -222,7 +222,7 @@ export async function runSingleProductSync(shop, admin, productId) {
     }
   } catch (error) {
     console.error("Single Sync Error:", error);
-    await prisma.syncLog.create({ data: { shop, message: `Webhook Error syncing product ${productId}: ${error.message}` } });
+    await prisma.syncLog.create({ data: { shop, message: `Webhook Error [${error.name}] syncing product ${productId}: ${error.message}` } });
   }
 }
 
@@ -259,6 +259,7 @@ export async function runSingleProductDelete(shop, productId) {
     await prisma.syncLog.create({ data: { shop, message: `Webhook: Product ${productId} deleted.` } });
   } catch (error) {
     console.error("Single Delete Error:", error);
+    await prisma.syncLog.create({ data: { shop, message: `Webhook Delete Error [${error.name}] for product ${productId}: ${error.message}` } });
   }
 }
 
@@ -333,7 +334,7 @@ export async function runSelectiveSync(shop, admin, productIds) {
   } catch (error) {
     console.error("Selective Sync Error:", error);
     await prisma.syncLog.create({
-      data: { shop, message: `Selective Sync Error: ${error.message}` }
+      data: { shop, message: `Selective Sync Error [${error.name}]: ${error.message}` }
     });
     return { success: false, error: error.message };
   }
@@ -374,6 +375,6 @@ export async function runInventoryUpdateSync(shop, admin, inventoryItemId) {
       await runSingleProductSync(shop, admin, productId);
     }
   } catch (error) {
-    console.error("runInventoryUpdateSync Error:", error);
+    console.error(`runInventoryUpdateSync Error [${error.name}]:`, error);
   }
 }

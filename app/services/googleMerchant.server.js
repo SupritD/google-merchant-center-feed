@@ -1,4 +1,5 @@
 import prisma from "../db.server";
+import { GoogleApiError } from "./errors.server.js";
 
 /**
  * Helper to fetch with exponential backoff for 429 Too Many Requests
@@ -26,7 +27,7 @@ async function getValidAccessToken(shop) {
   const tokenRecord = await prisma.oAuthToken.findUnique({ where: { shop } });
   
   if (!tokenRecord) {
-    throw new Error("No Google OAuth token found for shop.");
+    throw new GoogleApiError("No Google OAuth token found for shop.");
   }
 
   // Check if token expires within the next 5 minutes
@@ -51,7 +52,7 @@ async function getValidAccessToken(shop) {
       const data = await response.json();
 
       if (data.error) {
-        throw new Error(data.error);
+        throw new GoogleApiError(data.error);
       }
 
       const newTokenExpiry = new Date(Date.now() + data.expires_in * 1000);
@@ -67,7 +68,7 @@ async function getValidAccessToken(shop) {
       return data.access_token;
     } catch (error) {
       console.error(`[Token Refresh] Failed to refresh token for ${shop}:`, error);
-      throw error;
+      throw new GoogleApiError(`Token refresh failed: ${error.message}`, error);
     }
   }
 
@@ -90,7 +91,7 @@ export async function fetchMerchantAccounts(shop) {
     const data = await response.json();
 
     if (data.error) {
-      throw new Error(data.error.message);
+      throw new GoogleApiError(data.error.message);
     }
 
     if (!data.accountIdentifiers || data.accountIdentifiers.length === 0) {
@@ -108,7 +109,8 @@ export async function fetchMerchantAccounts(shop) {
     return accounts;
   } catch (error) {
     console.error("fetchMerchantAccounts error:", error);
-    return [];
+    if (error instanceof GoogleApiError) throw error;
+    throw new GoogleApiError(`Failed to fetch merchant accounts: ${error.message}`, error);
   }
 }
 
@@ -196,7 +198,7 @@ export async function deleteFromGoogleMerchantCenter(shop, offerIds, merchantId,
     return { success: true, data };
   } catch (error) {
     console.error("Failed to delete products from Google:", error);
-    return { success: false, error: error.message };
+    throw new GoogleApiError(`Failed to delete products: ${error.message}`, error);
   }
 }
 
@@ -219,7 +221,7 @@ export async function fetchGoogleProductStatuses(shop, merchantId) {
     return data;
   } catch (error) {
     console.error("Failed to fetch product statuses:", error);
-    return { resources: [] };
+    throw new GoogleApiError(`Failed to fetch product statuses: ${error.message}`, error);
   }
 }
 
@@ -280,5 +282,6 @@ export async function syncGoogleDiagnostics(shop, merchantId) {
 
   } catch (error) {
     console.error("Failed to sync Google diagnostics:", error);
+    throw new GoogleApiError(`Failed to sync diagnostics: ${error.message}`, error);
   }
 }
